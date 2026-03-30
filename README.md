@@ -12,7 +12,7 @@ A real-time FM synthesizer running natively on Linux. Plug in a USB MIDI keyboar
 Install on Ubuntu:
 
 ```bash
-sudo apt install cmake build-essential libportaudio-dev libportmidi-dev
+sudo apt install cmake build-essential portaudio19-dev libportmidi-dev
 ```
 
 ## Build
