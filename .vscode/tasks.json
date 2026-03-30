@@ -1,0 +1,31 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build",
+            "type": "shell",
+            "command": "[ -d ${workspaceFolder}/build ] || mkdir ${workspaceFolder}/build && cmake -S ${workspaceFolder} -B ${workspaceFolder}/build && cmake --build ${workspaceFolder}/build -j$(nproc)",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Run",
+            "type": "shell",
+            "command": "${workspaceFolder}/build/desktop-synth",
+            "group": "build",
+            "presentation": { "panel": "dedicated", "reveal": "always" },
+            "dependsOn": "Build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Clean",
+            "type": "shell",
+            "command": "rm -rf ${workspaceFolder}/build",
+            "group": "build",
+            "problemMatcher": []
+        }
+    ]
+}
