@@ -20,7 +20,7 @@ sudo apt install cmake build-essential libportaudio-dev libportmidi-dev
 Clone with submodules:
 
 ```bash
-git clone --recurse-submodules <repo-url>
+git clone --recurse-submodules https://github.com/jmaltar/desktop-synth.git
 ```
 
 Build:
