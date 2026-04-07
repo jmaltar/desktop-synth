@@ -11,6 +11,7 @@ add_executable(desktop-synth
         main.cpp
         midi.cpp
         audio.cpp
+        clock.cpp
         ${SYNTH_DIR}/oscillator.cpp
         ${SYNTH_DIR}/adsr.cpp
         ${SYNTH_DIR}/voice.cpp

@@ -1,1 +1,11 @@
-build/
+build/                                                                                                                      
+analysis/waves/                                                                                                             
+analysis/frames/                                                                                                            
+analysis/frames_1/                                                                                                        
+analysis/frames_2/                                                                                                          
+analysis/*.wav    
+analysis/*.mp4                                                                                                              
+analysis/*.png                                                                                                            
+analysis/*.pdf
+analysis/generate_waves
+analysis/generate_all_waves 
