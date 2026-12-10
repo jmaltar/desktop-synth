@@ -1,5 +1,7 @@
 #include <iostream>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cctype>
 #include <unordered_map>
 #include <vector>
@@ -13,6 +15,46 @@
 
 #include "keyboard.h"
 
+// Mono samples rendered by one call of the synthesizer, and stereo frames of
+// one audio callback.
+constexpr std::size_t block_length{64};
+using SynthVoice = FMVoice<block_length>;
+
+// Note events and the choice of the waveform come from the main thread, while
+// the synthesizer is called by the audio thread. No function of the engine may
+// be called while a block is rendered. Therefore, the main thread only writes
+// into this queue, and the audio callback empties it before it renders a block.
+struct Event {
+    enum Type : uint8_t { note_on, note_off, waveform };
+    Type type;
+    uint8_t a, b;           // note and velocity, or the waveform
+};
+
+// One thread writes and one thread reads; neither waits for the other.
+class EventQueue {
+    std::array<Event, 256> events{};
+    std::atomic<unsigned> head{0}, tail{0};
+
+public:
+    bool push(Event e) {
+        const unsigned t{tail.load(std::memory_order_relaxed)};
+        if (t - head.load(std::memory_order_acquire) == events.size())
+            return false;   // full: the event is lost
+        events[t % events.size()] = e;
+        tail.store(t + 1, std::memory_order_release);
+        return true;
+    }
+
+    bool pop(Event& e) {
+        const unsigned h{head.load(std::memory_order_relaxed)};
+        if (h == tail.load(std::memory_order_acquire))
+            return false;
+        e = events[h % events.size()];
+        head.store(h + 1, std::memory_order_release);
+        return true;
+    }
+};
+
 int main() {
     // MIDI
     PortMidiStream* midi_stream = midi::factory();
@@ -21,12 +63,43 @@ int main() {
     Audio audio;
 
     // SYNTH
-    Synth<FMVoice<buffer_length>> synth{sample_rate};
-    synth.set_oscillator_1(Wavetable::sine);
-    std::vector<sample_t> render_buffer(buffer_length * 2);
+    Synth<SynthVoice> synth;
+    std::vector<sample_t> render_buffer(block_length * 2);
+    EventQueue events;
+
+    // Called by the audio thread before each block.
+    auto apply_events = [&] {
+        Event e;
+        while (events.pop(e)) {
+            switch (e.type) {
+                case Event::note_on: synth.note_on(e.a, e.b); break;
+                case Event::note_off: synth.note_off(e.a); break;
+                case Event::waveform:
+                    synth.configure<SynthVoice>([&](auto& voice) {
+                        voice.oscillator.set_table(static_cast<Wavetable>(e.a));
+                    });
+                    break;
+            }
+        }
+    };
+    auto note_on = [&](int note, int velocity) {
+        events.push({Event::note_on, static_cast<uint8_t>(note), static_cast<uint8_t>(velocity)});
+    };
+    auto note_off = [&](int note) {
+        events.push({Event::note_off, static_cast<uint8_t>(note), 0});
+    };
+
+    // Waveform of the carrier, changed with the arrow keys: the next (+1) or
+    // the previous (-1) one of the five waveforms of the engine.
+    int waveform{static_cast<int>(Wavetable::sine)};
+    auto change_waveform = [&](int step) {
+        waveform = (waveform - 1 + step + 5) % 5 + 1;
+        events.push({Event::waveform, static_cast<uint8_t>(waveform), 0});
+    };
 
     // AUDIO + SYNTH
-    bool audio_initialized = audio.start(sample_rate, buffer_length, [&](float* out, uint16_t frames) {
+    bool audio_initialized = audio.start(sample_rate, block_length, [&](float* out, uint16_t frames) {
+        apply_events();
         if constexpr (std::is_same_v<sample_t, float>) {
             synth(reinterpret_cast<sample_t*>(out));
             return;
@@ -99,14 +172,14 @@ int main() {
 
                     auto it = pressed_keyboard_notes.find(lower);
                     if (it != pressed_keyboard_notes.end() && it->second != note)
-                        synth.note_off(it->second);
+                        note_off(it->second);
 
                     pressed_keyboard_notes[lower] = note;
-                    synth.note_on(note, 100);
+                    note_on(note, 100);
                 } else if (ev.isRelease) {
                     auto it = pressed_keyboard_notes.find(lower);
                     if (it != pressed_keyboard_notes.end()) {
-                        synth.note_off(it->second);
+                        note_off(it->second);
                         pressed_keyboard_notes.erase(it);
                     }
                 }
@@ -117,10 +190,10 @@ int main() {
         if (ev.isArrow) {
             switch (ev.arrow) {
                 case ArrowKey::Up:
-                    synth.set_oscillator_up();
+                    change_waveform(-1);
                     break;
                 case ArrowKey::Down:
-                    synth.set_oscillator_down();
+                    change_waveform(+1);
                     break;
                 case ArrowKey::Left:
                     break;
@@ -136,8 +209,8 @@ int main() {
         unsigned int m = ev.message;
         unsigned char st = m & 0xFF, d1 = (m>>8)&0xFF, d2 = (m>>16)&0xFF;
         switch (st & 0xF0) {
-            case 0x90: if (d2 == 0) synth.note_off(d1); else synth.note_on(d1, d2); break;
-            case 0x80: synth.note_off(d1); break;
+            case 0x90: if (d2 == 0) note_off(d1); else note_on(d1, d2); break;
+            case 0x80: note_off(d1); break;
             default: break;
         }
     };
